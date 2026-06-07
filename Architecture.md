@@ -1,20 +1,28 @@
 # Architecture
 
-Ten Python modules, four JSON rule files, zero pip dependencies.
+17 Python modules, 5 JSON rule files, zero pip dependencies.
 
 ```
 hygeia/
+├── cli.py                   # 7-stage pipeline orchestrator + CLI argument handling
 ├── scanner.py               # File classification engine (DELETE/PRESERVE/SELECTIVE_DB/PLIST/EXIF)
-├── sqlite_sanitizer.py      # WAL-aware database sanitization -- iOS-specific + generic PII scanner
+├── patterns.py              # Central pattern registry — loads pii_patterns.json, compiles regexes, filters by --only/--skip
+├── sqlite_sanitizer.py      # WAL-aware database sanitization — checkpoint → secure_delete → scan → VACUUM
+├── platform_handlers.py     # 20 tested schema-aware handlers with table-signature auto-detection
 ├── text_sanitizer.py        # JSON, log, CSV/TSV sanitization + shell history deletion
-├── filesystem_sanitizer.py  # Forensic artifact removal -- LevelDB, caches, swap, indexes
+├── filesystem_sanitizer.py  # Forensic artifact removal — LevelDB, caches, swap, indexes
+├── forensic_cleaner.py      # Anti-forensic hardening — slack space, swap files, extended attributes
 ├── plist_sanitizer.py       # Binary plist credential redaction (recursive key-walk)
 ├── exif_stripper.py         # Image metadata removal via exiftool (9 formats)
+├── pdf_stripper.py          # PDF metadata stripping (author, creator, producer, keywords)
+├── office_stripper.py       # Office document metadata removal (docx/xlsx/pptx XML properties)
 ├── compliance.py            # HIPAA/GDPR/CCPA compliance profiles + coverage reporting
 ├── verifier.py              # Post-sanitization PII verification (regex + freelist + EXIF)
 ├── manifest.py              # JSON audit trail generation
+├── utils.py                 # Shared utilities (sha256 chain-of-custody hashing)
 └── rules/
-    ├── delete_patterns.json       # 33 directory + 18 database + 10 extension patterns
+    ├── pii_patterns.json          # Single source of truth — 40+ regex patterns in 7 categories
+    ├── delete_patterns.json       # 34 directory + 40 database + 10 extension patterns
     ├── preserve_patterns.json     # 18 directory + 5 file + 4 extension rules
     ├── selective_db_rules.json    # Column-level SQL for knowledgeC, Photos.sqlite, TCC.db
     └── plist_patterns.json        # 29 sensitive key patterns + path-based rules
@@ -22,41 +30,60 @@ hygeia/
 
 ---
 
-## Detection Engine
+## Platform Detection Engine
 
-PII detection operates at three levels simultaneously.
+HYGEIA auto-detects database type by schema inspection, not filename. When a database is opened, its table names are read and matched against known platform signatures.
 
-### Regex Patterns (10 families)
+```python
+_DETECTION_SIGNATURES = [
+    (frozenset({"logins", "insecure_credentials"}), "chrome_login"),
+    (frozenset({"urls", "visits", "visit_source"}), "chrome_history"),
+    (frozenset({"moz_places", "moz_historyvisits"}), "firefox_places"),
+    (frozenset({"ZASSET", "ZGENERICASSET"}), "photos_ios"),
+    (frozenset({"raw_contacts", "data", "mimetypes"}), "android_contacts"),
+    (frozenset({"Entries", "Containers"}), "windows_webcache"),
+    # ... 20 total signatures
+]
+```
 
-| Pattern | What It Catches |
-|---------|----------------|
-| Email | RFC 5322 local-part + domain |
-| US phone | 10-digit with optional +1, parentheses, separators |
-| International phone | 20+ country codes (UK, DE, FR, IN, JP, AU, BR, CN, etc.) |
-| SSN | 3-2-4 format, excludes known-invalid prefixes |
-| Credit card | Visa, Mastercard, Amex, Discover with optional separators |
-| IPv4 | Dotted quad, excludes localhost/broadcast |
-| IPv6 | Full 8-group colon-hex |
-| IBAN | 2-letter country + 2 check digits + 11-30 alphanumeric |
-| MAC address | Colon or hyphen separated hex pairs |
-| ZIP code | Column-name detection only (regex causes false positives on all 5-digit numbers) |
+When a signature matches, the platform-specific handler runs surgical sanitization (knows exactly which tables to nuke, which columns to redact). When no signature matches, the generic scanner examines every TEXT column in every table for PII patterns.
 
-### Column-Name Detection (50+ names)
+---
 
-Any column matching a sensitive name has all non-empty values replaced with `[REDACTED]`, regardless of content. This catches PII that doesn't match any regex -- names, street addresses, API keys.
+## PII Detection Stack
 
-Includes: `email`, `username`, `password`, `phone`, `address`, `street`, `city`, `zip`, `first_name`, `last_name`, `ssn`, `credit_card`, `latitude`, `longitude`, `api_key`, `token`, `cookie`, `session`, `encrypted_value`, `host_key`, and 30+ more.
+Detection operates at three levels simultaneously:
 
-### Table-Level Nuking (30+ tables)
+### Regex Patterns (40+ patterns, 7 categories)
 
-Tables recognized as entirely PII -- all rows deleted, schema preserved:
+All patterns defined in `pii_patterns.json` — single source of truth. Selectable individually or by category via `--only`/`--skip-patterns`.
 
-- **Chrome/Chromium**: `autofill`, `autofill_profiles`, `credit_cards`, `logins`, `cookies`, `omni_box_shortcuts`, `top_sites`, `keyword_search_terms`
-- **Firefox**: `moz_formhistory`, `moz_cookies`, `moz_inputhistory`, `moz_perms`
-- **Android**: `raw_contacts`, `data`, `calls`, `sms`, `threads`, `canonical_addresses`
-- **Messaging**: `chat_list`, `chat_view`, `message_thumbnails`
-- **macOS**: `access` (TCC.db)
-- **Generic**: `contacts`, `messages`, `call_log`, `accounts`, `search_history`
+| Category | Count | What It Catches |
+|----------|-------|----------------|
+| Identity | 12 | SSN, UK NIN, Indian PAN/Aadhaar, passport, driver's license, ITIN, EIN |
+| Location | 4 | GPS coordinates, IPv4, IPv6, MAC addresses |
+| Financial | 6 | Credit cards, IBAN, SWIFT/BIC, routing numbers, Bitcoin, Ethereum |
+| Credentials | 8 | AWS keys, GitHub tokens, Slack tokens, JWT, API keys, private key headers |
+| Crypto | 4 | Bitcoin (legacy + bech32), Ethereum, Monero, Solana |
+| Healthcare | 3 | NPI, DEA numbers, Medicare MBI |
+| Vehicle | 2 | VIN (ISO 3779), UK license plates |
+
+Context-dependent patterns (short digit sequences like passport numbers) require nearby keywords within a configurable window to fire, preventing false positives.
+
+### Column-Name Detection (60+ names)
+
+Any column matching a sensitive name has all non-empty values replaced with `[REDACTED]`, regardless of content. Catches PII that doesn't match any regex — names in `first_name`, addresses in `address`, keys in `api_key`.
+
+### Table-Level Nuking (80+ tables)
+
+Tables recognized as entirely PII — all rows deleted, schema preserved:
+
+- **Chrome/Chromium**: `autofill`, `autofill_profiles`, `credit_cards`, `logins`, `cookies`, `omni_box_shortcuts`, `top_sites`, `keyword_search_terms`, `downloads`
+- **Firefox**: `moz_formhistory`, `moz_cookies`, `moz_inputhistory`, `moz_perms`, `moz_hosts`, `moz_logins`, `webappsstore2`
+- **Android**: `raw_contacts`, `data`, `calls`, `sms`, `threads`, `canonical_addresses`, `siminfo`, `carriers`
+- **iOS**: `history_items`, `history_visits`, `zperson`, `zdetectedface`, `zdetectedfaceprint`, `zshare`, `zmemory`
+- **Windows**: `notification`
+- **Generic**: `contacts`, `messages`, `call_log`, `accounts`, `search_history`, `purchase_history`, `geolocation`, `location_history`
 
 ---
 
@@ -64,11 +91,11 @@ Tables recognized as entirely PII -- all rows deleted, schema preserved:
 
 Every database goes through six steps:
 
-1. `PRAGMA wal_checkpoint(TRUNCATE)` -- flush all WAL content into the main database
-2. `PRAGMA secure_delete = ON` -- overwrite deleted content with zeros
-3. Execute sanitization SQL -- regex scanning of TEXT columns, column-name redaction, table-level nuking
-4. Rebuild FTS shadow tables -- `*_content`, `*_segments`, `*_segdir` retain indexed text after source deletion
-5. `VACUUM` -- rebuild the entire database file, eliminate all free pages
+1. `PRAGMA wal_checkpoint(TRUNCATE)` — flush all WAL content into the main database
+2. `PRAGMA secure_delete = ON` — overwrite deleted content with zeros
+3. Execute sanitization SQL — regex scanning of TEXT columns, column-name redaction, table-level nuking
+4. Rebuild FTS shadow tables — `*_content`, `*_segments`, `*_segdir` retain indexed text after source deletion
+5. `VACUUM` — rebuild the entire database file, eliminate all free pages
 6. Delete `.db-wal`, `.db-shm`, `.db-journal` companion files
 
 After this pipeline: zero free pages, zero WAL records, zero FTS residue, zero recoverable data.
@@ -83,6 +110,16 @@ After this pipeline: zero free pages, zero WAL records, zero FTS residue, zero r
 | Log files | All PII patterns applied to every line, inline replacement |
 | CSV/TSV | Header-based column detection + PII regex scan of all cells |
 | Shell history | Deleted entirely (`.bash_history`, `.zsh_history`, `.python_history`, etc.) |
+
+---
+
+## Media Sanitization
+
+| Format | What Gets Stripped |
+|--------|-------------------|
+| Images (JPEG, PNG, TIFF, HEIC, WebP, GIF, BMP, DNG, CR2) | All EXIF: GPS, device make/model, timestamps, serial numbers |
+| PDF | Author, creator, producer, keywords, subject, title metadata |
+| Office (docx/xlsx/pptx) | Core properties XML: creator, last modified by, revision, company |
 
 ---
 
@@ -114,14 +151,16 @@ from hygeia.sqlite_sanitizer import sanitize_database_generic
 result = sanitize_database_generic(Path("any_database.db"))
 print(f"Redacted {result['rows_redacted']} rows, found: {result['pii_types_found']}")
 
-# Compliance-driven sanitization
-from hygeia.compliance import get_compliance_profile
-profile = get_compliance_profile("hipaa")
-result = sanitize_database_generic(
-    Path("patient_records.db"),
-    extra_columns=profile.extra_sensitive_columns,
-    extra_tables=profile.extra_pii_tables,
-)
+# Platform-aware sanitization (auto-detects Chrome, Firefox, iOS, Android, etc.)
+from hygeia.platform_handlers import sanitize_with_platform_detection
+result = sanitize_with_platform_detection(Path("Login Data"))
+print(f"Platform: {result.get('platform', 'generic')}, deleted: {result['rows_deleted']}")
+
+# Pattern registry — configure which patterns are active
+from hygeia.patterns import load_patterns, list_available
+registry = load_patterns(only=["identity", "financial"])
+registry = load_patterns(skip=["crypto"])
+print(list_available())  # all categories + pattern names
 
 # Text file sanitization
 from hygeia.text_sanitizer import sanitize_json, sanitize_log_file, sanitize_csv
@@ -133,22 +172,15 @@ sanitize_csv(Path("export.csv"))
 from hygeia.filesystem_sanitizer import sanitize_filesystem
 actions = sanitize_filesystem(Path("/path/to/dump"), normalize_timestamps=True)
 
-# iOS-specific database sanitization
-from hygeia.sqlite_sanitizer import sanitize_knowledgec, sanitize_photos_sqlite
-sanitize_knowledgec(Path("knowledgeC.db"))
-sanitize_photos_sqlite(Path("Photos.sqlite"))
-
 # Post-sanitization verification
 from hygeia.verifier import verify_sanitization
 result = verify_sanitization(Path("/path/to/clean"))
 assert result.passed, f"{result.total_findings} PII findings remain"
 
-# Plist credential redaction
-from hygeia.plist_sanitizer import sanitize_plist
-sanitize_plist(Path("com.example.app.plist"))
-
-# EXIF stripping
-from hygeia.exif_stripper import strip_exif_directory, verify_exif_stripped
-strip_exif_directory(Path("/path/to/images"))
-assert len(verify_exif_stripped(Path("/path/to/images"))) == 0
+# Compliance-driven sanitization
+from hygeia.compliance import get_compliance_profile
+profile = get_compliance_profile("hipaa")
+sanitize_database_generic(Path("patient.db"),
+    extra_columns=profile.extra_sensitive_columns,
+    extra_tables=profile.extra_pii_tables)
 ```

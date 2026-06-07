@@ -1,14 +1,39 @@
 # Custom Rules
 
-HYGEIA ships with iOS rules by default. The core engine is platform-agnostic -- replace the JSON rule files in `hygeia/rules/` to sanitize any platform.
+HYGEIA ships with rules covering Chrome, Firefox, iOS, Android, Windows, macOS, and Linux out of the box. The generic engine handles anything else automatically — scanning every TEXT column in every SQLite database for PII patterns without platform-specific configuration.
 
-For most use cases, you don't need custom rules at all. The generic mode scans every TEXT column in every SQLite database for PII patterns without any platform-specific configuration. Custom rules are for when you need to control which files are deleted vs. preserved, or apply column-level SQL to specific databases.
+Custom rules are for when you need to control which files are deleted vs. preserved, or apply column-level SQL to specific databases beyond what the built-in handlers cover.
 
 ---
 
 ## Rule Files
 
-Create four JSON files in your rules directory:
+HYGEIA loads rules from `hygeia/rules/`. Create or modify these JSON files:
+
+### pii_patterns.json (PII detection patterns)
+
+The single source of truth for all regex-based detection. Organized into selectable categories:
+
+```json
+{
+  "categories": {
+    "identity": {
+      "ssn": {
+        "pattern": "\\b\\d{3}-\\d{2}-\\d{4}\\b",
+        "description": "US Social Security Number"
+      }
+    },
+    "financial": {
+      "credit_card": {
+        "pattern": "\\b(?:4\\d{3}|5[1-5]\\d{2}|3[47]\\d{2}|6011)[-\\s]?\\d{4}[-\\s]?\\d{4}[-\\s]?\\d{4}\\b",
+        "description": "Visa/MC/Amex/Discover"
+      }
+    }
+  }
+}
+```
+
+Users select patterns via `--only`/`--skip-patterns` on the CLI or `load_patterns(only=..., skip=...)` in code.
 
 ### delete_patterns.json
 
@@ -71,23 +96,13 @@ Column-level SQL for databases that contain both personal and system data. Use w
       "DELETE FROM downloads",
       "DELETE FROM keyword_search_terms"
     ]
-  },
-  {
-    "name": "firefox_places",
-    "path_suffix": "places.sqlite",
-    "strategy": "selective",
-    "sql_commands": [
-      "DELETE FROM moz_places WHERE url LIKE '%mail%'",
-      "DELETE FROM moz_inputhistory",
-      "DELETE FROM moz_bookmarks WHERE title LIKE '%personal%'"
-    ]
   }
 ]
 ```
 
 ### plist_patterns.json
 
-Sensitive key patterns for binary plist redaction. Primarily useful for Apple platforms.
+Sensitive key patterns for binary plist redaction. Useful for Apple and some cross-platform app configs.
 
 ```json
 {
@@ -102,35 +117,23 @@ Sensitive key patterns for binary plist redaction. Primarily useful for Apple pl
 
 ---
 
-## Using Custom Rules
+## Pattern Selection (no custom files needed)
 
-### With the CLI
-
-Place your rule files in a directory and point HYGEIA at them:
-
-```python
-from pathlib import Path
-from hygeia.scanner import FileScanner
-
-scanner = FileScanner(rules_dir=Path("my_rules/"))
-result = scanner.scan_dump(Path("/path/to/dump"))
-```
-
-### Without Rules (Generic Mode)
-
-For most non-iOS sanitization, you don't need rules. The generic engine handles everything automatically:
+For most use cases, you don't need custom rule files. Use the built-in pattern selection:
 
 ```bash
-# Points at any directory -- no rules needed
-hygeia --input ~/chrome_profile --output ~/chrome_clean
-```
+# Only run identity + financial patterns
+hygeia --input /data --output /clean --only identity,financial
 
-Generic mode:
-1. Scans every SQLite database found in the directory
-2. Checks every TEXT column in every table against 10 PII regex patterns
-3. Checks every column name against 50+ sensitive name patterns
-4. Nukes 30+ known PII table names (autofill, logins, cookies, etc.)
-5. Rebuilds FTS shadow tables and VACUUMs
+# Skip crypto wallet detection
+hygeia --input /data --output /clean --skip-patterns crypto
+
+# Only detect VINs and credit cards
+hygeia --input /data --output /clean --only vin,credit_card
+
+# List all available categories and patterns
+hygeia --list-patterns
+```
 
 ---
 
@@ -140,6 +143,8 @@ For each file in the dump:
 
 1. **Preserve patterns** checked first (preserves always win)
 2. **Delete patterns** checked (directory match, extension match, scoped extension match)
-3. **Selective DB rules** checked (path suffix match)
-4. **Plist patterns** checked (`.plist` extension)
-5. **Default: PRESERVE** (safe by default -- unknown files are kept)
+3. **Platform handler** checked (table signature → surgical sanitization)
+4. **Selective DB rules** checked (path suffix match)
+5. **Plist patterns** checked (`.plist` extension)
+6. **Generic scanner** (regex + column-name scan of all remaining SQLite databases)
+7. **Default: PRESERVE** (safe by default — unknown files are kept)
