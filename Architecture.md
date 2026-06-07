@@ -184,3 +184,38 @@ sanitize_database_generic(Path("patient.db"),
     extra_columns=profile.extra_sensitive_columns,
     extra_tables=profile.extra_pii_tables)
 ```
+
+---
+
+## Limitations
+
+| Limitation | Detail |
+|-----------|--------|
+| **Encrypted databases** | Cannot read or sanitize encrypted SQLite (Signal sqlcipher, FileVault). Skipped with a warning. |
+| **Non-SQLite databases** | ESE (Windows WebCache, SRUM) flagged but not parsed. LevelDB deleted entirely. |
+| **Binary application data** | Chrome SNSS, Firefox sessionstore.jsonlz4 internals deleted rather than surgically edited. |
+| **Network captures** | PCAP/PCAPNG not parsed. Remove separately. |
+| **Disk-level artifacts** | Filesystem-level only. Cannot wipe unallocated sectors, MFT entries, or journal data below the FS. |
+| **Steganography** | EXIF/XMP stripped; pixel content untouched. |
+| **Memory dumps** | .raw/.vmem/hibernation files deleted but not parsed for PII. |
+| **Language detection** | Patterns primarily English/Latin-script. Column-name detection still catches non-Latin PII in structured databases. |
+
+---
+
+## Verifier Suppressions
+
+The post-sanitization verifier intentionally suppresses certain pattern matches that are structurally identical to PII but are not personally identifiable in context:
+
+| Pattern | Suppressed When | Rationale |
+|---------|----------------|-----------|
+| `swift_bic` | 8-char all-uppercase, ≤2 unique chars, or inside `.plist` | Apple plist carrier bundle identifiers match SWIFT format |
+| `url_credentials` | URL contains `apple.com` / `cdn-apple.com` | Apple CDN authenticated firmware URLs, not user credentials |
+| `us_routing` / `cusip` / `south_korean_rrn` | ≤2 unique digit values, or inside `.plist` | Binary plist padding bytes (sequential/repeated digits) |
+| `dea_number` | Inside `.plist` files | Carrier bundle checksums match DEA format by coincidence |
+| `bitcoin_address` | Match is purely hexadecimal | Hex UUIDs/hashes (ChromaDB, git) aren't base58 crypto addresses |
+| `password_kv` | Column is vector DB content (`string_value`, `metadata`, `document`) | Embedding DBs store conversation text containing the word "password" |
+| `ssn` | CoreData internal columns or inside `.plist`/`.db` | Sequential integers and epoch timestamps match 9-digit format |
+| `ip_v4` | RFC-1918 private, Apple 17/8, or all single-digit octets | Private IPs and version strings aren't user-identifying |
+| `gps_coord` | Value > 180 or < 1, ≥8 decimal digits in `.plist` | Layout metrics and version numbers match float format |
+
+If you suspect a suppression is hiding real PII: run `hygeia --skip-verify` and inspect the output manually.

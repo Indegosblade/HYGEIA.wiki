@@ -1,10 +1,27 @@
 # HYGEIA
 
-**Cross-platform forensic PII sanitization. 20 tested handlers. Zero pip dependencies. Compliance-ready.**
+Forensic-grade PII sanitization that actually understands what it's looking at.
 
-Named after the Greek goddess of cleanliness, hygiene, and sanitation.
+20 schema-aware handlers detect and surgically clean Chrome profiles, Firefox databases, iOS filesystem dumps, Android extractions, and Windows forensic artifacts — by table signature, not filename guessing. Everything else gets full regex + column-name scanning as a safety net. Zero external pip dependencies.
+
+**Platforms tested in-house:** Chrome/Chromium (4 handlers) · Firefox (3) · iOS (8) · Android (3) · Windows (1 + filesystem rules) · macOS · Linux
+
+**Compliance:** HIPAA Safe Harbor · GDPR Article 4/9 · CCPA — with per-run coverage reporting.
 
 **Author:** [@Indegosblade](https://github.com/Indegosblade)
+
+---
+
+## Why HYGEIA?
+
+Existing tools either don't do this or solve a different problem:
+
+- **Cellebrite UFED / Magnet AXIOM / EnCase** — $15K–$50K/seat forensic *acquisition* tools. They extract and present PII. They don't remove it. If you need to share a dump without leaking personal data, they have no answer.
+- **Autopsy** — Free forensic analysis. Same problem: it finds PII, it doesn't sanitize it. There's no "redact and export clean" workflow.
+- **Manual SQLite editing** — Misses WAL files (which contain 50–95% of "deleted" records), misses freelist pages, misses FTS shadow tables, misses LevelDB, misses thumbnail caches. One missed artifact and the data is recoverable.
+- **Generic regex scrubbers** — Don't understand database schemas. Can't distinguish a Chrome Login Data table from a Firefox permissions table. Can't do WAL checkpointing or VACUUM. Can't handle platform-specific column semantics.
+
+HYGEIA exists because no tool combines platform-aware surgical sanitization with anti-forensic hardening in a single pass. It's built for security researchers sharing device dumps, forensic analysts preparing court exhibits, red teams sanitizing test data, and compliance teams processing DSAR requests.
 
 ---
 
@@ -32,11 +49,11 @@ Python 3.10+. Zero pip dependencies. Optional: [exiftool](https://exiftool.org/)
 
 ---
 
-## The Problem
+## The Hard Part
 
-Filesystem dumps from personal devices contain years of accumulated PII across every platform: Chrome login databases and browsing history, Firefox form data and cookies, iOS knowledgeC behavioral databases and Photos.sqlite GPS clusters, Android contacts and SMS threads, Windows prefetch files and hibernation RAM snapshots, macOS TCC permission grants and Spotlight indexes.
+**Deleting rows from a SQLite database does not delete the data.** WAL files contain 50-95% of recoverable PII. Free pages hold deleted records. FTS shadow tables retain indexed text. Standard file deletion leaves all of this intact.
 
-Existing forensic tools (iLEAPP, MVT, Cellebrite, Autopsy, Magnet AXIOM) are built to **extract** personal data. HYGEIA does the opposite: selective, verified, forensic-grade removal.
+HYGEIA's database pipeline: WAL checkpoint, secure_delete, regex scan, table nuke, FTS rebuild, VACUUM, companion file cleanup. Seven steps, zero recoverable records.
 
 ## The Hard Part
 
