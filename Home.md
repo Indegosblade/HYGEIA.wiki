@@ -55,12 +55,6 @@ Python 3.10+. Zero pip dependencies. Optional: [exiftool](https://exiftool.org/)
 
 HYGEIA's database pipeline: WAL checkpoint, secure_delete, regex scan, table nuke, FTS rebuild, VACUUM, companion file cleanup. Seven steps, zero recoverable records.
 
-## The Hard Part
-
-**Deleting rows from a SQLite database does not delete the data.** WAL files contain 50-95% of recoverable PII. Free pages hold deleted records. FTS shadow tables retain indexed text. Standard file deletion leaves all of this intact.
-
-HYGEIA's database pipeline: WAL checkpoint, secure_delete, regex scan, table nuke, FTS rebuild, VACUUM, companion file cleanup. Seven steps, zero recoverable records.
-
 ---
 
 ## Pipeline
@@ -75,7 +69,7 @@ HYGEIA's database pipeline: WAL checkpoint, secure_delete, regex scan, table nuk
 [7/7] Manifest      Write JSON audit trail: actions taken, verification result, compliance report.
 ```
 
-A passing run means zero PII detections across all scanned content. A failing run reports exactly what was found and where.
+Verification is fail-closed: a passing run means zero PII detections **and** every check ran to completion. A failing run reports exactly what was found — or what couldn't be checked — and where, and exits non-zero. See [[Verification]].
 
 ---
 

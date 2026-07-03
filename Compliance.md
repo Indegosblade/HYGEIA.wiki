@@ -100,6 +100,8 @@ HIPAA Safe Harbor Coverage:
   ...
 ```
 
+Coverage is **evidence-based and fail-closed**: an identifier is marked `covered` only when the run produced positive evidence for it — a redacted column, a nuked table, or a regex hit. Absence of evidence is reported as a `gap`, never silently treated as removed. Every report also carries a `limitations` list spelling out what a framework calls for but HYGEIA does not fully do — for example, HIPAA date-generalization and ZIP-truncation are applied to date/ZIP *columns* by name, not to free-text dates elsewhere, and GDPR/CCPA special-category detection is column-name-based, so special-category data in a free-text notes or message column is reported as an explicit gap. The named framework (`HIPAA Safe Harbor`, …) is only a label; `identifiers_covered`, `gaps`, and `limitations` are the honest, per-dataset account of what was actually delivered.
+
 ---
 
 ## Programmatic Usage

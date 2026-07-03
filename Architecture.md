@@ -17,7 +17,7 @@ hygeia/
 ├── pdf_stripper.py          # PDF metadata stripping (author, creator, producer, keywords)
 ├── office_stripper.py       # Office document metadata removal (docx/xlsx/pptx XML properties)
 ├── compliance.py            # HIPAA/GDPR/CCPA compliance profiles + coverage reporting
-├── verifier.py              # Post-sanitization PII verification (regex + freelist + EXIF)
+├── verifier.py              # Post-sanitization PII verification (regex + freelist + EXIF) — read-only, fail-closed
 ├── manifest.py              # JSON audit trail generation
 ├── utils.py                 # Shared utilities (sha256 chain-of-custody hashing)
 └── rules/

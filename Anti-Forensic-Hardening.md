@@ -10,8 +10,8 @@ HYGEIA produces output that withstands examination by forensic tools including C
 |-----------|----------------|
 | WAL checkpoint + companion file deletion | WAL file carving for deleted records |
 | `PRAGMA secure_delete = ON` | Deleted cell recovery within live database pages |
-| VACUUM rebuild | Freelist page carving from unallocated database pages |
-| FTS shadow table rebuild | Full-text search index data recovery (`*_content`, `*_segments`) |
+| VACUUM rebuild (failure surfaced, never silent) | Freelist page carving from unallocated database pages |
+| FTS shadow table rebuild (fails closed on contentless/external-content tables) | Full-text search index data recovery (`*_content`, `*_segments`) |
 | LevelDB directory deletion | Chrome localStorage/IndexedDB content carving |
 | Thumbnail cache deletion | Thumbnail persistence after source file deletion |
 | Swap/hibernation file deletion | RAM artifact recovery from pagefile.sys, hiberfil.sys |

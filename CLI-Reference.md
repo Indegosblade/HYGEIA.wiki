@@ -40,7 +40,7 @@ After `pip install -e .`, HYGEIA is available as `hygeia` on the command line.
 |------|---------|
 | 0 | Sanitization complete, verification passed (or skipped) |
 | 1 | Input error — path not found, output directory already exists, or missing permissions |
-| 2 | Verification failed — residual PII detected after sanitization. Review manifest for details. |
+| 2 | Verification failed (fail-closed) — residual PII detected, **and/or** verification could not certify the dump clean (missing exiftool, a locked/unreadable/encrypted database, an oversized file, or a narrowed `--only`/`--skip-patterns` scope). HYGEIA never exits 0 when it can't back that up. See [[Verification]]. |
 
 ---
 

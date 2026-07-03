@@ -1,6 +1,20 @@
 # Verification
 
-Every sanitization run includes automatic verification (disable with `--skip-verify`). If any check fails, HYGEIA exits with code 2 and reports the exact location of every remaining PII match.
+Every sanitization run includes automatic verification (disable with `--skip-verify`). Verification is **fail-closed**: HYGEIA reports a dump clean only when there are zero PII findings *and* every check actually ran to completion. A residual match, a non-zero freelist, a missing tool, a locked/encrypted database, an oversized file, or a narrowed `--only`/`--skip-patterns` scope all block a PASSED result and make HYGEIA exit non-zero — it never guesses clean.
+
+---
+
+## Three Outcomes
+
+Every run ends in exactly one state:
+
+| Outcome | Meaning | Exit |
+|---------|---------|:----:|
+| **PASSED** | Zero PII findings, zero freelist findings, zero EXIF failures, and every check ran to completion. | 0 |
+| **FAILED (findings)** | One or more residual PII, freelist, or EXIF findings — reported with the exact file, table, column, row, and matched pattern. | 2 |
+| **FAILED (incomplete)** | Every check that ran found nothing, but at least one check could not complete: exiftool missing, a database locked/corrupt/encrypted and unreadable, a file too large to scan, or a `--only`/`--skip-patterns` run that narrowed the categories checked. HYGEIA prints which checks are incomplete and why. | 2 |
+
+A `--only`/`--skip-patterns` run also carries a **scope** annotation: because it only checked the selected categories, a pass is reported as "PASSED for scoped categories (…) only — NOT a full-clean certification," never as an unqualified clean bill of health.
 
 ---
 
@@ -8,10 +22,12 @@ Every sanitization run includes automatic verification (disable with `--skip-ver
 
 | Check | What It Catches |
 |-------|----------------|
-| **Content scan** | All surviving text files and SQLite database contents are regex-scanned for 10 PII pattern families |
-| **SQLite freelist** | Non-zero freelist page counts after VACUUM indicate potential data recovery |
-| **EXIF tags** | GPS coordinates and device identifier metadata that survived stripping |
+| **Content scan** | Every surviving text file and the full content of every SQLite database — all tables, all columns including BLOB/INTEGER/REAL (bytes are UTF-8 decoded before matching), all rows, no row cap, opened strictly read-only (`mode=ro`) — regex-scanned for the full PII pattern set |
+| **SQLite freelist** | Non-zero freelist page counts indicate recoverable deleted records; always reported as a finding (verification never runs its own VACUUM to hide one) |
+| **EXIF tags** | GPS coordinates and device identifier metadata that survived stripping — checked only when exiftool is installed; otherwise reported **incomplete**, not passed |
 | **False positive filtering** | URL columns, system framework paths, and already-redacted values are excluded to prevent noise |
+
+Any check that cannot run to completion is recorded as **incomplete** and blocks a PASSED result — see [Three Outcomes](#three-outcomes) above.
 
 ---
 
@@ -64,16 +80,23 @@ from pathlib import Path
 
 result = verify_sanitization(Path("/mnt/clean"))
 
+# Fail-closed: passed requires zero findings AND zero incomplete checks.
 if result.passed:
-    print("Clean -- zero PII findings")
+    print("Clean -- zero PII findings, every check completed")
 else:
-    print(f"FAILED: {result.total_findings} findings")
-    for match in result.pii_matches:
-        print(f"  [{match.pattern_name}] {match.path} line {match.line_number}: {match.match_text}")
-    for finding in result.sqlite_freelist_findings:
-        print(f"  [freelist] {finding}")
-    for exif_fail in result.exif_failures:
-        print(f"  [exif] {exif_fail}")
+    if result.total_findings:
+        print(f"FAILED: {result.total_findings} findings")
+        for match in result.pii_matches:
+            print(f"  [{match.pattern_name}] {match.path} line {match.line_number}: {match.match_text}")
+        for finding in result.sqlite_freelist_findings:
+            print(f"  [freelist] {finding}")
+        for exif_fail in result.exif_failures:
+            print(f"  [exif] {exif_fail}")
+    for item in result.incomplete:      # checks that could not run to completion
+        print(f"  [incomplete] {item}")
+
+if result.scope:                        # set only for --only / --skip-patterns runs
+    print(f"  scoped verification: {result.scope}")
 ```
 
 ---
