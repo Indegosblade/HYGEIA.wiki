@@ -29,8 +29,10 @@ After `pip install -e .`, HYGEIA is available as `hygeia` on the command line.
 | `--normalize-timestamps` | | Set all file timestamps to epoch (anti-forensic) |
 | `--skip-verify` | | Skip post-sanitization PII verification |
 | `--skip-exif` | | Skip EXIF metadata stripping |
+| `--skip-forensic` | | Skip anti-forensic hardening (LevelDB, caches, swap, timestamps) |
 | `--manifest PATH` | `-m` | Custom path for JSON audit manifest (default: `deletion_manifest.json`) |
 | `--verbose` | `-v` | Enable detailed logging output |
+| `--workers N` | `-w` | Parallel workers for independent sanitization tasks. `1` = sequential (default), `0` = auto-detect via `os.cpu_count()`, `>1` = explicit thread pool size |
 
 ---
 
@@ -132,7 +134,7 @@ Union of all compliance frameworks. Timestamp normalization defeats timeline ana
 hygeia --input /mnt/windows_image --output /mnt/clean
 ```
 
-Detects WebCacheV01.dat, cleans prefetch files, jump lists, LNK files, event logs, recycle bin markers, swap/hibernation files.
+Deletes WebCacheV01.dat outright (ESE format — HYGEIA can't parse it, so the scanner removes the file rather than sanitizing its contents; see [[Platform-Handlers]]). Cleans prefetch files, jump lists, LNK files, event logs, recycle bin markers, swap/hibernation files.
 
 ---
 

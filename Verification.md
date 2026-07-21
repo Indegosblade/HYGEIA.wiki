@@ -37,7 +37,7 @@ Any check that cannot run to completion is recorded as **incomplete** and blocks
 |---------|-------------------|
 | Email addresses | RFC 5322 format |
 | US phone numbers | 10-digit with optional country code |
-| International phone | 20+ country code formats |
+| International phone | 30+ country code formats |
 | Social Security numbers | 3-2-4 with invalid-prefix exclusion |
 | Credit card numbers | Visa, Mastercard, Amex, Discover |
 | IPv4 addresses | Dotted quad, excludes localhost/broadcast |

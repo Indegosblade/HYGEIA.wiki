@@ -22,8 +22,8 @@ HIPAA defines 18 categories of protected health information (PHI) identifiers th
 | 8 | Medical record numbers | Column-name detection (mrn, medical_record) |
 | 9 | Health plan beneficiary numbers | Column-name detection (beneficiary, health_plan) |
 | 10 | Account numbers | Column-name detection (account_number) |
-| 11 | Certificate/license numbers | Column-name detection (license_number, certificate) |
-| 12 | Vehicle identifiers | Column-name detection (vin, vehicle_id, plate) |
+| 11 | Certificate/license numbers | Column-name detection (license_number, drivers_license) |
+| 12 | Vehicle identifiers | Column-name detection (vin, vehicle_vin, license_plate) + VIN regex pattern |
 | 13 | Device identifiers | Regex (MAC, IMEI) + column-name detection |
 | 14 | Web URLs | Table-level deletion (browsing history tables) |
 | 15 | IP addresses | Regex pattern (IPv4 + IPv6) |
@@ -33,9 +33,11 @@ HIPAA defines 18 categories of protected health information (PHI) identifiers th
 
 ### HIPAA Extra Columns
 
-When `--compliance hipaa` is active, HYGEIA extends its sensitive column list with:
+When `--compliance hipaa` is active, HYGEIA extends its sensitive column list (`HIPAA_ADDITIONAL_COLUMNS` in `compliance.py`) with:
 
-`patient_id`, `mrn`, `medical_record`, `health_plan`, `beneficiary`, `fax`, `fax_number`, `vin`, `vehicle_id`, `license_plate`, `plate_number`, `certificate_number`, `license_number`, `dob`, `date_of_birth`, `birth_date`, `admission_date`, `discharge_date`, `death_date`
+`patient_id`, `mrn`, `medical_record`, `health_plan_id`, `beneficiary_id`, `diagnosis`, `procedure`, `medication`, `prescription`, `fax`, `fax_number`, `vehicle_vin`, `vin`, `license_plate`, `device_serial`, `serial_number`, `device_id`, `udid`, `biometric`, `fingerprint`, `voiceprint`, `face_scan`, `iris_scan`, `face_geometry`, `retina_scan`
+
+HIPAA mode adds no extra *tables* — only columns. Date generalization (to year) and ZIP truncation (to 3 digits) are separate mechanisms: `ComplianceProfile.transform_value()` applies them to values in columns matching a fixed date/ZIP column-name list (`dob`, `date_of_birth`, `zip`, `postal_code`, etc.), not via the extra-columns list above, and only to those named columns — not to free-text dates or ZIPs elsewhere in a record.
 
 ---
 
@@ -47,11 +49,11 @@ GDPR special category data includes racial/ethnic origin, political opinions, re
 
 ### GDPR Extra Columns
 
-`race`, `ethnicity`, `ethnic_origin`, `religion`, `religious_belief`, `political_opinion`, `political_party`, `trade_union`, `union_membership`, `genetic_data`, `genetic_info`, `biometric_data`, `biometric_id`, `health_data`, `health_status`, `medical_condition`, `diagnosis`, `sexual_orientation`, `gender_identity`, `national_id`, `passport_number`, `tax_id`, `tax_number`, `iban`, `bank_account`
+`GDPR_SPECIAL_CATEGORY_COLUMNS` in `compliance.py`:
 
-### GDPR Extra Tables
+`race`, `ethnicity`, `ethnic_origin`, `racial_origin`, `political_opinion`, `political_party`, `political_affiliation`, `religion`, `religious_belief`, `faith`, `trade_union`, `union_membership`, `genetic_data`, `dna`, `genome`, `biometric_data`, `fingerprint`, `face_scan`, `iris_scan`, `health_data`, `medical_condition`, `disability`, `sexual_orientation`, `sex_life`, `gender_identity`
 
-`health_records`, `medical_history`, `biometric_records`, `genetic_records`
+GDPR mode adds no extra tables — `get_compliance_profile("gdpr")` does not set `extra_pii_tables`. Special-category detection is column-name-based only; free-text special-category data (e.g. in a notes/bio/message column) is not detected, and the per-run compliance report calls this out as an explicit `free_text_special_categories` gap.
 
 ---
 
@@ -63,11 +65,15 @@ CCPA's definition of personal information explicitly includes browsing history, 
 
 ### CCPA Extra Columns
 
-`purchase_history`, `purchase_amount`, `transaction_id`, `order_id`, `product_viewed`, `search_query`, `browsing_history`, `geolocation`, `geo_lat`, `geo_lng`, `employer`, `job_title`, `salary`, `income`, `education`, `school`, `degree`
+`CCPA_ADDITIONAL_COLUMNS` in `compliance.py`:
+
+`purchase`, `transaction`, `order_total`, `payment`, `browsing`, `search_query`, `search_term`, `geolocation`, `location`, `gps`, `biometric_info`, `voice_recording`, `face_geometry`, `employment`, `employer`, `occupation`, `salary`, `income`, `education`, `school`, `university`, `degree`, `gpa`, `driver_license`, `passport_number`
 
 ### CCPA Extra Tables
 
-`purchase_history`, `transactions`, `orders`, `browsing_history`, `search_queries`, `geolocation`, `location_history`
+`CCPA_ADDITIONAL_TABLES` in `compliance.py`:
+
+`purchase_history`, `transactions`, `orders`, `cart`, `browsing_history`, `search_history`, `recent_searches`, `geolocation`, `location_history`, `gps_log`
 
 ---
 

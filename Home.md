@@ -2,9 +2,9 @@
 
 Forensic-grade PII sanitization that actually understands what it's looking at.
 
-20 schema-aware handlers detect and surgically clean Chrome profiles, Firefox databases, iOS filesystem dumps, Android extractions, and Windows forensic artifacts — by table signature, not filename guessing. Everything else gets full regex + column-name scanning as a safety net. Zero external pip dependencies.
+21 schema-aware handlers detect and surgically clean Chrome profiles, Firefox databases, iOS filesystem dumps, Android extractions, and Windows forensic artifacts — by table signature, not filename guessing. Everything else gets full regex + column-name scanning as a safety net. Zero external pip dependencies.
 
-**Platforms tested in-house:** Chrome/Chromium (4 handlers) · Firefox (3) · iOS (8) · Android (3) · Windows (1 + filesystem rules) · macOS · Linux
+**Platforms tested in-house:** Chrome/Chromium (4 handlers) · Firefox (3) · iOS (10) · Android (3) · Windows (1 + filesystem rules) · macOS · Linux
 
 **Compliance:** HIPAA Safe Harbor · GDPR Article 4/9 · CCPA — with per-run coverage reporting.
 
@@ -81,9 +81,9 @@ Every platform listed has tested, schema-aware handlers that auto-detect by tabl
 |----------|----------|-------------------|
 | **Chrome/Chromium** | 4 | History, Login Data, Web Data/Autofill, Cookies + LevelDB stores + session data |
 | **Firefox** | 3 | places.sqlite, cookies.sqlite, formhistory + IndexedDB + session restore |
-| **iOS** | 8 | Messages, Photos, Health, Contacts, Safari, Notes, knowledgeC, Screen Time, TCC |
+| **iOS** | 10 | Messages, Photos, Health, Contacts, Safari History, Safari Bookmarks, Notes, knowledgeC, Screen Time, TCC |
 | **Android** | 3 | contacts2.db, mmssms.db, calendar.db + thumbnail caches |
-| **Windows** | 1 | WebCacheV01.dat + prefetch, jump lists, LNK, event logs, swap/hibernation |
+| **Windows** | 1 | WebCacheV01.dat (ESE — deleted outright, not parsed) + prefetch, jump lists, LNK, event logs, swap/hibernation |
 | **macOS** | — | TCC.db, quarantine events, Spotlight, FSEvents, shell history |
 | **Linux** | — | Shell history, GNOME Tracker, thumbnail caches, journal artifacts |
 | **Generic** | — | Any SQLite database: full regex + column-name scanning of every TEXT column |
@@ -92,17 +92,19 @@ Every platform listed has tested, schema-aware handlers that auto-detect by tabl
 
 ## Detection
 
-40+ regex patterns across 7 categories, 60+ sensitive column names, 80+ table-level nuke rules. All patterns defined in a single JSON source of truth and selectable individually or by category via `--only`/`--skip-patterns`.
+59 always-on regex patterns + 9 context-gated patterns across 7 categories, 150+ sensitive column names, 80+ table-level nuke rules. All patterns defined in a single JSON source of truth and selectable individually or by category via `--only`/`--skip-patterns`.
 
 | Category | Patterns | Examples |
 |----------|----------|----------|
-| Identity | 12 | SSN, UK NIN, Indian PAN/Aadhaar, US passport, driver's license |
+| Identity | 17 | Email, phone, SSN, UK NIN, Indian PAN/Aadhaar, CPF, CURP, IMEI, IMSI, Apple ID |
 | Location | 4 | GPS coordinates, IPv4, IPv6, MAC addresses |
-| Financial | 6 | Credit cards, IBAN, SWIFT/BIC, routing numbers, crypto addresses |
-| Credentials | 8 | AWS keys, GitHub tokens, Slack tokens, JWT, API keys, private keys |
-| Crypto | 4 | Bitcoin (legacy + bech32), Ethereum, Monero, Solana |
-| Healthcare | 3 | NPI, DEA numbers, Medicare MBI |
+| Financial | 7 | Credit cards, IBAN, SWIFT/BIC, EIN, routing numbers, CUSIP, ISIN |
+| Credentials | 18 | AWS keys, GitHub/GitLab tokens, Slack/Stripe/OpenAI/Twilio keys, JWT, private keys |
+| Crypto | 7 | Bitcoin (legacy + bech32), Ethereum, Litecoin, Ripple, Monero, Solana, Cardano |
+| Healthcare | 4 | NPI, DEA numbers, Medicare MBI, NDC |
 | Vehicle | 2 | VIN (ISO 3779), UK license plates |
+
+Context-gated patterns (passport numbers, driver's license, DOB, password key=value, AWS secret keys, etc.) require a nearby confirming keyword to fire — see [[Architecture]].
 
 ---
 
@@ -123,7 +125,7 @@ Per-run coverage reports show which identifier categories were addressed and whi
 
 - [[Architecture]] — Modules, detection engine, WAL pipeline, programmatic API
 - [[CLI-Reference]] — All flags, exit codes, examples
-- [[Platform-Handlers]] — All 20 handlers: what they detect, what they nuke, how auto-detection works
+- [[Platform-Handlers]] — All 21 handlers: what they detect, what they nuke, how auto-detection works
 - [[Custom-Rules]] — Writing JSON rule files for additional platforms
 - [[Verification]] — PII checks, freelist inspection, compliance alignment
 - [[Compliance]] — HIPAA, GDPR, CCPA framework details

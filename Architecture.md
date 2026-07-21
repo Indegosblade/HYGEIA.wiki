@@ -1,6 +1,6 @@
 # Architecture
 
-17 Python modules, 5 JSON rule files, zero pip dependencies.
+16 core Python modules (plus `__init__.py`/`__main__.py`/`exceptions.py`), 5 JSON rule files, zero pip dependencies.
 
 ```
 hygeia/
@@ -8,7 +8,7 @@ hygeia/
 ├── scanner.py               # File classification engine (DELETE/PRESERVE/SELECTIVE_DB/PLIST/EXIF)
 ├── patterns.py              # Central pattern registry — loads pii_patterns.json, compiles regexes, filters by --only/--skip
 ├── sqlite_sanitizer.py      # WAL-aware database sanitization — checkpoint → secure_delete → scan → VACUUM
-├── platform_handlers.py     # 20 tested schema-aware handlers with table-signature auto-detection
+├── platform_handlers.py     # 21 tested schema-aware handlers with table-signature auto-detection
 ├── text_sanitizer.py        # JSON, log, CSV/TSV sanitization + shell history deletion
 ├── filesystem_sanitizer.py  # Forensic artifact removal — LevelDB, caches, swap, indexes
 ├── forensic_cleaner.py      # Anti-forensic hardening — slack space, swap files, extended attributes
@@ -21,11 +21,11 @@ hygeia/
 ├── manifest.py              # JSON audit trail generation
 ├── utils.py                 # Shared utilities (sha256 chain-of-custody hashing)
 └── rules/
-    ├── pii_patterns.json          # Single source of truth — 40+ regex patterns in 7 categories
-    ├── delete_patterns.json       # 34 directory + 40 database + 10 extension patterns
+    ├── pii_patterns.json          # Single source of truth — 59 regex patterns + 9 context-gated patterns across 7 categories
+    ├── delete_patterns.json       # 30 directory + 38 database + 10 extension patterns
     ├── preserve_patterns.json     # 18 directory + 5 file + 4 extension rules
     ├── selective_db_rules.json    # Column-level SQL for knowledgeC, Photos.sqlite, TCC.db
-    └── plist_patterns.json        # 29 sensitive key patterns + path-based rules
+    └── plist_patterns.json        # 28 sensitive key patterns + path-based rules
 ```
 
 ---
@@ -42,7 +42,8 @@ _DETECTION_SIGNATURES = [
     (frozenset({"ZASSET", "ZGENERICASSET"}), "photos_ios"),
     (frozenset({"raw_contacts", "data", "mimetypes"}), "android_contacts"),
     (frozenset({"Entries", "Containers"}), "windows_webcache"),
-    # ... 20 total signatures
+    # ... 23 total signatures mapping to 21 handler types
+    # (photos_ios has two OR'd single-table signatures — see comment above)
 ]
 ```
 
@@ -54,23 +55,23 @@ When a signature matches, the platform-specific handler runs surgical sanitizati
 
 Detection operates at three levels simultaneously:
 
-### Regex Patterns (40+ patterns, 7 categories)
+### Regex Patterns (59 always-on + 9 context-gated, 7 categories)
 
 All patterns defined in `pii_patterns.json` — single source of truth. Selectable individually or by category via `--only`/`--skip-patterns`.
 
 | Category | Count | What It Catches |
 |----------|-------|----------------|
-| Identity | 12 | SSN, UK NIN, Indian PAN/Aadhaar, passport, driver's license, ITIN, EIN |
+| Identity | 17 | Email, phone, SSN, UK NIN, Indian PAN/Aadhaar, ITIN, CPF, CURP, RRN, IMEI, IMSI, Apple ID |
 | Location | 4 | GPS coordinates, IPv4, IPv6, MAC addresses |
-| Financial | 6 | Credit cards, IBAN, SWIFT/BIC, routing numbers, Bitcoin, Ethereum |
-| Credentials | 8 | AWS keys, GitHub tokens, Slack tokens, JWT, API keys, private key headers |
-| Crypto | 4 | Bitcoin (legacy + bech32), Ethereum, Monero, Solana |
-| Healthcare | 3 | NPI, DEA numbers, Medicare MBI |
+| Financial | 7 | Credit cards, IBAN, SWIFT/BIC, EIN, routing numbers, CUSIP, ISIN |
+| Credentials | 18 | AWS keys, GitHub/GitLab tokens, Slack/Stripe/OpenAI keys, JWT, generic API keys, private key headers |
+| Crypto | 7 | Bitcoin (legacy + bech32), Ethereum, Litecoin, Ripple, Monero, Solana, Cardano |
+| Healthcare | 4 | NPI, DEA numbers, Medicare MBI, NDC |
 | Vehicle | 2 | VIN (ISO 3779), UK license plates |
 
-Context-dependent patterns (short digit sequences like passport numbers) require nearby keywords within a configurable window to fire, preventing false positives.
+The 9 context-gated patterns (US passport, driver's license, Canadian SIN, Australian TFN, US routing number, date of birth, password key=value, AWS secret key, NPI-by-context) require a nearby confirming keyword within a configurable window to fire — a bare short digit sequence is too ambiguous to flag on content alone.
 
-### Column-Name Detection (60+ names)
+### Column-Name Detection (150+ names)
 
 Any column matching a sensitive name has all non-empty values replaced with `[REDACTED]`, regardless of content. Catches PII that doesn't match any regex — names in `first_name`, addresses in `address`, keys in `api_key`.
 

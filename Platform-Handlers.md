@@ -1,6 +1,6 @@
 # Platform Handlers
 
-HYGEIA ships with 20 schema-aware database handlers across 7 platforms. Each handler is tested against real-world databases from that platform. Detection is by table signature — HYGEIA opens the database, reads its schema, and matches against known structures. No reliance on filenames or directory paths.
+HYGEIA ships with 21 schema-aware database handlers across 7 platforms. Each handler is tested against real-world databases from that platform. Detection is by table signature — HYGEIA opens the database, reads its schema, and matches against known structures. No reliance on filenames or directory paths.
 
 When no handler matches, the generic scanner examines every TEXT column in every table for PII patterns. You never have to configure anything — point HYGEIA at a directory and it figures out what it's looking at.
 
@@ -11,8 +11,8 @@ When no handler matches, the generic scanner examines every TEXT column in every
 | Handler | Detection Signature | Tables Nuked |
 |---------|-------------------|--------------|
 | `chrome_history` | `urls` + `visits` + `visit_source` | `urls`, `visits`, `visit_source`, `keyword_search_terms`, `downloads`, `downloads_url_chains` |
-| `chrome_login` | `logins` + `insecure_credentials` | `logins`, `insecure_credentials`, `stats`, `field_info`, `password_notes` |
-| `chrome_webdata` | `autofill` + `credit_cards` + `keywords` | `autofill`, `autofill_profiles`, `credit_cards`, `keywords`, `local_addresses` |
+| `chrome_login` | `logins` + `insecure_credentials` | `logins`, `insecure_credentials`, `stats`, `compromised_credentials`, `password_notes` |
+| `chrome_webdata` | `autofill` + `credit_cards` + `keywords` | `autofill`, `autofill_profiles`, `credit_cards`, `local_addresses` (`keywords` is a detection signal only — it is not itself nuked) |
 | `chrome_cookies` | `cookies` + `meta` | `cookies` |
 
 **Additional cleanup**: LevelDB localStorage/IndexedDB directory deletion, Chrome session data (Current Session, Last Session), Shortcuts, Top Sites, Favicons, DIPS, Network Action Predictor, Extension Cookies, Affiliation Database, Media History.
@@ -23,15 +23,15 @@ When no handler matches, the generic scanner examines every TEXT column in every
 
 | Handler | Detection Signature | Tables Nuked |
 |---------|-------------------|--------------|
-| `firefox_places` | `moz_places` + `moz_historyvisits` | `moz_places`, `moz_historyvisits`, `moz_inputhistory`, `moz_bookmarks` |
+| `firefox_places` | `moz_places` + `moz_historyvisits` | `moz_places`, `moz_historyvisits`, `moz_inputhistory`, `moz_perms`, `moz_hosts` (note: `moz_bookmarks` itself is not nuked — only `moz_bookmarks_deleted`, the tombstone table) |
 | `firefox_formhistory` | `moz_formhistory` | `moz_formhistory` |
-| `firefox_cookies` | `moz_cookies` | `moz_cookies`, `moz_perms`, `moz_hosts` |
+| `firefox_cookies` | `moz_cookies` | `moz_cookies` only |
 
 **Additional cleanup**: permissions.sqlite, content-prefs.sqlite, key4.db (key material), cert9.db, signons.sqlite, webappsstore.sqlite. IndexedDB storage directory deletion. Session restore file deletion (sessionstore.jsonlz4).
 
 ---
 
-## iOS (8 handlers)
+## iOS (10 handlers)
 
 | Handler | Detection Signature | Strategy |
 |---------|-------------------|----------|
@@ -89,7 +89,7 @@ iOS 16+ SEGB (Structured Event Graph Binary) format telemetry — app usage, loc
 |---------|-------------------|--------------|
 | `android_contacts` | `raw_contacts` + `data` + `mimetypes` | `raw_contacts`, `data`, `phone_lookup`, `name_lookup` |
 | `android_sms` | `sms` + `threads` + `canonical_addresses` | `sms`, `threads`, `canonical_addresses` |
-| `android_calendar` | `Events` + `Calendars` + `Attendees` | `Events`, `Attendees`, `Reminders`, `Instances` |
+| `android_calendar` | `Events` + `Calendars` + `Attendees` | `Events`, `Attendees`, `Reminders`, `ExtendedProperties`, `EventsRawTimes` |
 
 **Additional cleanup**: thumbnail caches (DCIM/.thumbnails), Google Analytics databases, accounts.db, webview.db, telephony.db.
 
@@ -99,7 +99,9 @@ iOS 16+ SEGB (Structured Event Graph Binary) format telemetry — app usage, loc
 
 | Handler | Detection Signature | Strategy |
 |---------|-------------------|----------|
-| `windows_webcache` | `Entries` + `Containers` | Selective: clear browsing entries, preserve schema |
+| `windows_webcache` | `Entries` + `Containers` | Advisory only — see below |
+
+`WebCacheV01.dat` uses the ESE (Extensible Storage Engine) format, not SQLite, and Python cannot parse ESE natively. In practice the file is caught earlier by the scanner's filename-based delete pattern and deleted outright, before any database handler runs. The `windows_webcache` handler and its `Entries`+`Containers` detection signature only fire if a *SQLite-format* database with those table names is presented to it — a genuine `WebCacheV01.dat` never reaches it. When it does run, it does not sanitize anything: it returns an advisory `warning` telling the caller to delete the file or process it externally with `ese2sql`/`libesedb`.
 
 **Filesystem-level cleanup**: Prefetch files (.pf), jump lists (.automaticDestinations-ms), LNK files, event logs (.evtx), recycle bin markers ($I/$R files), swap/hibernation files (pagefile.sys, swapfile.sys, hiberfil.sys), thumbnail caches (Thumbcache_*.db).
 
@@ -133,9 +135,9 @@ Filesystem-level coverage:
 
 Any SQLite database that doesn't match a known signature gets full generic scanning:
 
-1. Every TEXT column in every table is regex-scanned against 40+ PII patterns
-2. Columns with sensitive names (60+ patterns) get blanket `[REDACTED]` regardless of content
-3. Tables with known-PII names (80+ patterns) get all rows deleted
+1. Every TEXT column in every table is regex-scanned against 59 always-on PII patterns (plus 9 context-gated patterns)
+2. Columns with sensitive names (150+ names) get blanket `[REDACTED]` regardless of content
+3. Tables with known-PII names (80+ tables) get all rows deleted
 4. FTS shadow tables are rebuilt
 5. Database is VACUUMed
 
