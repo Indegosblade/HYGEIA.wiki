@@ -7,8 +7,11 @@ policy. It does not prove arbitrary personal data is absent.
 |---|---|
 | `performed` | Whether verification ran |
 | `passed` | Whether its configured checks passed |
-| `scope` | Narrowed pattern categories, or null |
+| `scope` | Human-readable requested only/skip selectors, or null |
 | `incomplete` | Checks that could not finish, including failed actions added by the CLI |
+
+Scope labels are review text, not a stable parseable category-list API. A non-null
+scope always means a narrowed run, including individual pattern exclusions.
 
 Verification checks supported text, SQLite row content/freelists, and image metadata.
 Missing ExifTool with supported images, unreadable recognized databases, unsupported

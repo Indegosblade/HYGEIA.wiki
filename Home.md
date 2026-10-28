@@ -3,6 +3,8 @@
 HYGEIA sanitizes copies of filesystem datasets and records actions, verification
 findings, and incomplete checks. This wiki is a navigation layer for the reviewed
 repository documentation, which changes with the code.
+For an installed package, select its release tag when reading repository guides;
+newer main documentation can describe behavior beyond that published snapshot.
 
 ## Start here
 
